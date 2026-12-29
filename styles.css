@@ -1,0 +1,15 @@
+.lp-box { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px 14px; }
+.lp-summary { margin-bottom: 8px; }
+.lp-chart { width: 100%; height: auto; max-height: 200px; display: block; margin: 6px 0 10px; }
+.lp-bar.lp-ok { fill: var(--interactive-accent); }
+.lp-bar.lp-below-buffer { fill: var(--text-warning); }
+.lp-bar.lp-overdrawn { fill: var(--text-error); }
+.lp-zero { stroke: var(--text-muted); stroke-width: 1; }
+.lp-buffer { stroke: var(--text-warning); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.lp-table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
+.lp-table th, .lp-table td { padding: 3px 8px; text-align: right; border-bottom: 1px solid var(--background-modifier-border); }
+.lp-table th:nth-child(-n+2), .lp-table td:nth-child(-n+2) { text-align: left; }
+.lp-row-below-buffer td:last-child { color: var(--text-warning); font-weight: 600; }
+.lp-row-overdrawn td:last-child { color: var(--text-error); font-weight: 600; }
+.lp-note { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-top: 6px; }
+.lp-errors { color: var(--text-error); font-size: var(--font-ui-smaller); margin-top: 8px; }
