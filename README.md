@@ -42,9 +42,15 @@ once out | 7500 | Rent | week 2
 
 Dates before the start count in week 1. Items after week 13 are summed in a note under the table. Lines the plugin cannot read are listed, never silently dropped.
 
-## Privacy
+## Lowpoint Pro (optional, paid)
 
-Everything is calculated in your vault. The plugin makes no network requests, collects nothing, needs no account and is free.
+The forecast is free and complete. [Lowpoint Pro](https://machinebout.gumroad.com/l/lowpoint-pro-obsidian) (US$12, one time) adds two buttons under each block: **Copy as Markdown** (summary and 13 week table, ready to paste into a bank or investor update, a weekly review or an email) and **Export CSV** (saves the weekly table next to your note for Excel or Google Sheets). It also includes 6 ready money notes for common business types. The same key works in Lowpoint Runway and Lowpoint Break Even. Without a key the buttons only explain Pro.
+
+To turn Pro on, paste your key in Settings > Lowpoint Cash Flow and press Verify.
+
+## Privacy and network use
+
+Everything is calculated in your vault. The plugin collects nothing, has no telemetry and needs no account. It makes exactly one kind of network request: when YOU press Verify for a Lowpoint Pro license key, the key and the product id are sent to Gumroad's license API (`https://api.gumroad.com/v2/licenses/verify`) to confirm the purchase. Nothing else is ever sent.
 
 ## Related
 

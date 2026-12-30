@@ -113,7 +113,110 @@ function drawChart(el, r) {
   if (r.buffer) svg("line", { x1: 0, x2: w, y1: y(r.buffer), y2: y(r.buffer), class: "lp-buffer" }, s);
 }
 
-function renderForecast(src, el) {
+
+// ---- Lowpoint Pro (optional, paid): license check + Copy as Markdown + Export CSV ----
+const PRO_PRODUCT_ID = "SwUTTnDUFGDDcmzZxdZ3Jw==";
+const PRO_URL = "https://machinebout.gumroad.com/l/lowpoint-pro-obsidian";
+const PRO_DEFAULTS = { licenseKey: "", pro: false };
+
+async function verifyLicense(key) {
+  const k = String(key || "").trim();
+  if (!k) return { ok: false, msg: "Paste the license key from your receipt first." };
+  try {
+    const r = await obsidian.requestUrl({
+      url: "https://api.gumroad.com/v2/licenses/verify",
+      method: "POST",
+      contentType: "application/x-www-form-urlencoded",
+      body: "product_id=" + encodeURIComponent(PRO_PRODUCT_ID) + "&license_key=" + encodeURIComponent(k) + "&increment_uses_count=false",
+      throw: false
+    });
+    let j = null;
+    try { j = r.json; } catch (e) { j = null; }
+    const p = j && j.purchase;
+    if (j && j.success && p && !p.refunded && !p.chargebacked && !p.disputed) return { ok: true, msg: "Pro is on. Thank you!" };
+    return { ok: false, msg: "This key was not accepted. Check it against your receipt email." };
+  } catch (e) {
+    return { ok: false, msg: "Could not reach the license check. Are you online?" };
+  }
+}
+
+function mdTable(head, rows) {
+  const esc = (v) => String(v).replace(/\|/g, "\\|");
+  return ["| " + head.map(esc).join(" | ") + " |", "|" + head.map(() => " --- |").join(""), ...rows.map((r) => "| " + r.map(esc).join(" | ") + " |")].join("\n");
+}
+
+function csvText(head, rows) {
+  const q = (v) => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return [head, ...rows].map((r) => r.map(q).join(",")).join("\n") + "\n";
+}
+
+class ProModal extends obsidian.Modal {
+  constructor(app, plugin) { super(app); this.plugin = plugin; }
+  onOpen() {
+    const c = this.contentEl;
+    c.createEl("h3", { text: "Lowpoint Pro" });
+    c.createEl("p", { text: "Pro adds Copy as Markdown (summary and tables ready to paste into an update, email or review note) and Export CSV (opens in Excel or Google Sheets) under every Lowpoint block, plus 6 ready money notes. One license key, paid once, works in Lowpoint Runway, Break Even and Cash Flow." });
+    const a = c.createEl("a", { text: "Get a license key (paid, US$12)", href: PRO_URL });
+    a.setAttr("target", "_blank");
+    c.createEl("p", { text: "Already have a key? Paste it here. It is checked once with Gumroad's license service; nothing else is sent." });
+    const inp = c.createEl("input", { type: "text", placeholder: "License key" });
+    inp.style.width = "100%";
+    const msg = c.createDiv();
+    const b = c.createEl("button", { text: "Verify", cls: "mod-cta" });
+    b.onclick = async () => {
+      msg.setText("Checking...");
+      const r = await this.plugin.setLicense(inp.value);
+      msg.setText(r.msg);
+      if (r.ok) setTimeout(() => this.close(), 900);
+    };
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+class ProSettingTab extends obsidian.PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+  display() {
+    const c = this.containerEl;
+    c.empty();
+    c.createEl("p", { text: "The calculator is free and complete. Lowpoint Pro (optional, paid once) adds Copy as Markdown and Export CSV buttons under each block. Verifying a key sends it once to Gumroad's license service (api.gumroad.com); nothing else leaves your vault." });
+    let val = this.plugin.settings.licenseKey;
+    const st = new obsidian.Setting(c).setName("License key").setDesc(this.plugin.settings.pro ? "Pro is on." : "Not verified yet.")
+      .addText((t) => t.setPlaceholder("License key").setValue(val).onChange((v) => { val = v; }))
+      .addButton((b) => b.setButtonText("Verify").setCta().onClick(async () => {
+        st.setDesc("Checking...");
+        const r = await this.plugin.setLicense(val);
+        st.setDesc(r.msg);
+      }));
+    new obsidian.Setting(c).setName("Get Lowpoint Pro").setDesc("US$12, one time, includes 6 ready money notes.")
+      .addButton((b) => b.setButtonText("Open the page").onClick(() => window.open(PRO_URL)));
+  }
+}
+
+function proBar(plugin, box, ctx, kind, getMd, getCsv) {
+  if (!plugin) return;
+  const bar = box.createDiv({ cls: "lp-pro-bar" });
+  const tag = plugin.settings.pro ? "" : " (Pro)";
+  const b1 = bar.createEl("button", { text: "Copy as Markdown" + tag });
+  const b2 = bar.createEl("button", { text: "Export CSV" + tag });
+  b1.onclick = async () => {
+    if (!plugin.settings.pro) return new ProModal(plugin.app, plugin).open();
+    await navigator.clipboard.writeText(getMd());
+    new obsidian.Notice("Copied as Markdown.");
+  };
+  b2.onclick = async () => {
+    if (!plugin.settings.pro) return new ProModal(plugin.app, plugin).open();
+    const src = (ctx && ctx.sourcePath) || "Lowpoint.md";
+    const base = src.replace(/\.md$/i, "");
+    const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const path = obsidian.normalizePath(base + " " + kind + " " + day + ".csv");
+    const ex = plugin.app.vault.getAbstractFileByPath(path);
+    if (ex instanceof obsidian.TFile) await plugin.app.vault.modify(ex, getCsv()); else await plugin.app.vault.create(path, getCsv());
+    new obsidian.Notice("Saved " + path);
+  };
+}
+// ---- end Lowpoint Pro ----
+
+function renderForecast(src, el, ctx, plugin) {
   const p = parseBlock(src), s = p.state, r = forecast(s), cur = s.cur ? s.cur + " " : "";
   const box = el.createDiv({ cls: "lp-box" });
   const sum = box.createDiv({ cls: "lp-summary" });
@@ -128,6 +231,13 @@ function renderForecast(src, el) {
     const tr = tb.createEl("tr", { cls: "lp-row-" + r.status[i].toLowerCase().replace(" ", "-") });
     [String(i + 1), shortDate(r.dates[i]), fmt(r.cashIn[i]), fmt(r.cashOut[i]), fmt(r.close[i]), r.status[i]].forEach((x) => tr.createEl("td", { text: x }));
   }
+  const tblHead = ["Week", "Starts", "Cash in", "Cash out", "Closing", "Status"];
+  const tblRows = [];
+  for (let i = 0; i < W; i++) tblRows.push([String(i + 1), r.dates[i], Math.round(r.cashIn[i]), Math.round(r.cashOut[i]), Math.round(r.close[i]), r.status[i]]);
+  proBar(plugin, box, ctx, "cash flow", () => {
+    const big = sum.firstChild ? sum.firstChild.textContent : "", rest = sum.childNodes.length > 1 ? sum.childNodes[1].textContent.trim() : "";
+    return "**" + big + "**\n\n" + rest + "\n\n" + mdTable(tblHead, tblRows.map((x) => [x[0], shortDate(x[1]), fmt(x[2]), fmt(x[3]), fmt(x[4]), x[5]])) + "\n";
+  }, () => csvText(["Week", "Week start", "Cash in", "Cash out", "Opening", "Closing", "Status"], tblRows.map((x, i) => [x[0], x[1], x[2], x[3], Math.round(r.open[i]), x[4], x[5]])));
   if (r.laterIn || r.laterOut) box.createDiv({ cls: "lp-note", text: "After week 13: " + cur + fmt(r.laterIn) + " in, " + cur + fmt(r.laterOut) + " out (not in the table)." });
   box.createDiv({ cls: "lp-note", text: "Money in is weighted by its chance (90% of 1,000 counts as 900). Dates before the start count in week 1." });
   if (p.errors.length) {
@@ -164,7 +274,9 @@ function template() {
 
 class LowpointCashFlow extends obsidian.Plugin {
   async onload() {
-    this.registerMarkdownCodeBlockProcessor("lowpoint", (src, el) => renderForecast(src, el));
+    this.settings = Object.assign({}, PRO_DEFAULTS, await this.loadData());
+    this.addSettingTab(new ProSettingTab(this.app, this));
+    this.registerMarkdownCodeBlockProcessor("lowpoint", (src, el, ctx) => renderForecast(src, el, ctx, this));
     this.addCommand({
       id: "insert-forecast",
       name: "Insert a 13 week cash flow forecast",
@@ -173,5 +285,13 @@ class LowpointCashFlow extends obsidian.Plugin {
   }
 }
 
+LowpointCashFlow.prototype.setLicense = async function (key) {
+  const r = await verifyLicense(key);
+  this.settings.licenseKey = String(key || "").trim();
+  this.settings.pro = r.ok;
+  await this.saveData(this.settings);
+  return r;
+};
+
 module.exports = LowpointCashFlow;
-module.exports._test = { parseBlock: parseBlock, forecast: forecast, template: template };
+module.exports._test = { mdTable: mdTable, csvText: csvText, verifyLicense: verifyLicense, parseBlock: parseBlock, forecast: forecast, template: template };
