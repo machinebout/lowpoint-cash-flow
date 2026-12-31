@@ -1,10 +1,11 @@
 {
   "id": "lowpoint-cash-flow",
   "name": "Lowpoint Cash Flow",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "minAppVersion": "1.5.0",
   "description": "Forecast your cash for the next 13 weeks from a simple code block and see the week your cash runs lowest.",
   "author": "Machine Bout",
   "authorUrl": "https://github.com/machinebout",
-  "isDesktopOnly": false
+  "isDesktopOnly": false,
+  "fundingUrl": "https://machinebout.gumroad.com/l/support-obsidian-plugins"
 }
