@@ -34,6 +34,7 @@ once out | 7500 | Rent | week 2
 | `opening:` | Cash in the bank at the start. |
 | `buffer:` | The lowest balance you are comfortable with. Weeks under it are marked BELOW BUFFER, weeks under zero OVERDRAWN. |
 | `currency:` | Optional label shown next to amounts. |
+| `late:` | Optional. Weeks of delay used by the Late payment test (1 to 12, default 2). |
 | `in \| date \| amount \| who \| chance` | Money you expect to receive. The optional chance weights it: 90% of 8,000 counts as 7,200. |
 | `out \| date \| amount \| who` | A bill you will pay on that date. |
 | `weekly in` / `weekly out` | Repeats every week. |
@@ -42,9 +43,13 @@ once out | 7500 | Rent | week 2
 
 Dates before the start count in week 1. Items after week 13 are summed in a note under the table. Lines the plugin cannot read are listed, never silently dropped.
 
+## Late payment test
+
+Under the table, Lowpoint moves each expected payment (each `in` line) `late:` weeks later, one at a time, and recomputes the forecast. The free headline tells you how low your cash can fall if one payment is late and how many payments would push you below your buffer. With Lowpoint Pro you also see which payments they are (worst first, with the lowest cash and week for each) and the case where every expected payment is late.
+
 ## Lowpoint Pro (optional, paid)
 
-The forecast is free and complete. [Lowpoint Pro](https://machinebout.gumroad.com/l/lowpoint-pro-obsidian) (US$12, one time) adds two buttons under each block: **Copy as Markdown** (summary and 13 week table, ready to paste into a bank or investor update, a weekly review or an email) and **Export CSV** (saves the weekly table next to your note for Excel or Google Sheets). It also includes 6 ready money notes for common business types. The same key works in Lowpoint Runway, Lowpoint Break Even, Lowpoint MRR, Lowpoint Rate and Lowpoint Hire. Without a key the buttons only explain Pro.
+The forecast is free and complete. [Lowpoint Pro](https://machinebout.gumroad.com/l/lowpoint-pro-obsidian) (US$12, one time) adds the full **Late payment test** (see above) and two buttons under each block: **Copy as Markdown** (summary and 13 week table, ready to paste into a bank or investor update, a weekly review or an email) and **Export CSV** (saves the weekly table next to your note for Excel or Google Sheets). It also includes 6 ready money notes for common business types. The same key works in Lowpoint Runway, Lowpoint Break Even, Lowpoint MRR, Lowpoint Rate and Lowpoint Hire. Without a key the buttons only explain Pro, and the Late payment test shows its headline only.
 
 To turn Pro on, paste your key in Settings > Lowpoint Cash Flow and press Verify.
 

@@ -45,6 +45,31 @@ function forecast(s) {
   return r;
 }
 
+function statusOf(v, buf) { return v < 0 ? "OVERDRAWN" : v < buf ? "BELOW BUFFER" : "OK"; }
+
+// Late payment test: for every expected payment ("in" line), the lowest cash if only that one arrives `weeks` late,
+// plus the case where every expected payment is late. Rows are sorted worst first.
+function lateTest(s, weeks) {
+  const k = Math.max(1, Math.min(12, Math.round(num(weeks)) || 2));
+  const shift = (d) => { const t = parse(d); return t === null ? d : iso(new Date(t + k * 7 * DAY)); };
+  const base = forecast(s), buf = base.buffer;
+  const rows = [];
+  (s.ins || []).forEach((x, i) => {
+    if (!num(x.amount) || parse(x.date) === null) return;
+    const ins = s.ins.map((y, j) => (j === i ? Object.assign({}, y, { date: shift(y.date) }) : y));
+    const r = forecast(Object.assign({}, s, { ins: ins }));
+    rows.push({ who: x.who || "Payment " + (i + 1), date: x.date, amount: num(x.amount), low: r.low, lowWeek: r.lowWeek, drop: base.low - r.low, status: statusOf(r.low, buf) });
+  });
+  rows.sort((a, b) => a.low - b.low || b.amount - a.amount);
+  const allR = forecast(Object.assign({}, s, { ins: (s.ins || []).map((y) => Object.assign({}, y, { date: shift(y.date) })) }));
+  return {
+    weeks: k, base: base.low, buffer: buf, rows: rows,
+    risky: rows.filter((x) => x.status !== "OK" && x.drop > 0).length,
+    worst: rows.length ? rows[0] : null,
+    all: { low: allR.low, lowWeek: allR.lowWeek, status: statusOf(allR.low, buf) }
+  };
+}
+
 // Block syntax, one item per line, fields separated by "|":
 //   start: 2027-01-04        opening: 95000        buffer: 40000        currency: USD
 //   in | 2027-01-06 | 48000 | Customer invoice | 90%
@@ -53,16 +78,17 @@ function forecast(s) {
 //   every 4 weeks out | 48000 | Payroll | from week 4
 //   once out | 45000 | Rent | week 2
 function parseBlock(src) {
-  const s = { start: "", open: "0", buffer: "0", cur: "", ins: [], outs: [], regs: [] }, errors = [];
+  const s = { start: "", open: "0", buffer: "0", cur: "", late: "2", ins: [], outs: [], regs: [] }, errors = [];
   String(src).split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.charAt(0) === "#" || line.indexOf("//") === 0) return;
-    let m = /^(start|opening|open|buffer|currency|cur)\s*:\s*(.+)$/i.exec(line);
+    let m = /^(start|opening|open|buffer|currency|cur|late)\s*:\s*(.+)$/i.exec(line);
     if (m) {
       const k = m[1].toLowerCase(), v = m[2].trim();
       if (k === "start") { if (parse(v) === null) errors.push((i + 1) + ": start must be a date like 2027-01-04"); else s.start = v; }
       else if (k === "opening" || k === "open") s.open = v;
       else if (k === "buffer") s.buffer = v;
+      else if (k === "late") { const n = Math.round(num(v.replace(/weeks?/i, ""))); if (n >= 1 && n <= 12) s.late = String(n); else errors.push((i + 1) + ": late must be a number of weeks from 1 to 12"); }
       else s.cur = v;
       return;
     }
@@ -155,7 +181,8 @@ class ProModal extends obsidian.Modal {
   onOpen() {
     const c = this.contentEl;
     c.createEl("h3", { text: "Lowpoint Pro" });
-    c.createEl("p", { text: "Pro adds Copy as Markdown (summary and tables ready to paste into an update, email or review note) and Export CSV (opens in Excel or Google Sheets) under every Lowpoint block, plus 6 ready money notes. One license key, paid once, works in every Lowpoint plugin (Cash Flow, Runway, Break Even, MRR, Rate, Hire)." });
+    c.createEl("p", { text: "In Lowpoint Cash Flow, Pro adds the full Late payment test: which expected payments would push you below your buffer if they arrive late, the lowest cash for each one, and the case where every payment is late (set the delay with late: 3)." });
+    c.createEl("p", { text: "Pro also adds Copy as Markdown (summary and tables ready to paste into an update, email or review note) and Export CSV (opens in Excel or Google Sheets) under every Lowpoint block, plus 6 ready money notes. One license key, paid once, works in every Lowpoint plugin (Cash Flow, Runway, Break Even, MRR, Rate, Hire)." });
     const a = c.createEl("a", { text: "Get a license key (paid, US$12)", href: PRO_URL });
     a.setAttr("target", "_blank");
     c.createEl("p", { text: "Already have a key? Paste it here. It is checked once with Gumroad's license service; nothing else is sent." });
@@ -178,7 +205,7 @@ class ProSettingTab extends obsidian.PluginSettingTab {
   display() {
     const c = this.containerEl;
     c.empty();
-    c.createEl("p", { text: "The calculator is free and complete. Lowpoint Pro (optional, paid once) adds Copy as Markdown and Export CSV buttons under each block. Verifying a key sends it once to Gumroad's license service (api.gumroad.com); nothing else leaves your vault." });
+    c.createEl("p", { text: "The calculator is free and complete. Lowpoint Pro (optional, paid once) adds the full Late payment test plus Copy as Markdown and Export CSV buttons under each block. Verifying a key sends it once to Gumroad's license service (api.gumroad.com); nothing else leaves your vault." });
     let val = this.plugin.settings.licenseKey;
     const st = new obsidian.Setting(c).setName("License key").setDesc(this.plugin.settings.pro ? "Pro is on." : "Not verified yet.")
       .addText((t) => t.setPlaceholder("License key").setValue(val).onChange((v) => { val = v; }))
@@ -216,6 +243,40 @@ function proBar(plugin, box, ctx, kind, getMd, getCsv) {
 }
 // ---- end Lowpoint Pro ----
 
+// Late payment test section. The headline is free; which payments, the table and the all late case are Pro.
+// Returns the Markdown version (used by Copy as Markdown, which is Pro) or "" when there is nothing to test.
+function lateHeadline(lt, cur) {
+  const w = lt.weeks + (lt.weeks === 1 ? " week" : " weeks");
+  if (!lt.worst) return "";
+  return "If one expected payment arrives " + w + " late, your lowest cash can fall to " + cur + fmt(lt.worst.low) + " (now " + cur + fmt(lt.base) + "). " +
+    (lt.base < lt.buffer ? (lt.risky ? lt.risky + " of " + lt.rows.length + (lt.rows.length === 1 ? " payment" : " payments") + " would make your lowest week worse." : "No single late payment makes your lowest week worse.") : lt.risky ? lt.risky + " of " + lt.rows.length + (lt.rows.length === 1 ? " payment" : " payments") + " would push you below your buffer." : "No single late payment pushes you below your buffer.");
+}
+
+function renderLate(box, lt, cur, plugin) {
+  if (!lt.rows.length) return "";
+  const pro = !!(plugin && plugin.settings.pro);
+  const sec = box.createDiv({ cls: "lp-late" });
+  sec.createEl("strong", { text: "Late payment test" });
+  sec.createSpan({ text: " " + lateHeadline(lt, cur) });
+  const head = ["Payment", "Due", "Amount", "Lowest cash if late", "Week", "Status"];
+  const rows = lt.rows.map((x) => [x.who, shortDate(x.date), fmt(x.amount), fmt(x.low), String(x.lowWeek), x.status]);
+  const allLine = "If every expected payment is " + lt.weeks + (lt.weeks === 1 ? " week" : " weeks") + " late: lowest cash " + cur + fmt(lt.all.low) + " in week " + lt.all.lowWeek + " (" + lt.all.status + ").";
+  if (pro) {
+    const t = sec.createEl("table", { cls: "lp-table" });
+    const hr = t.createEl("thead").createEl("tr");
+    head.forEach((x) => hr.createEl("th", { text: x }));
+    const tb = t.createEl("tbody");
+    rows.forEach((r) => { const tr = tb.createEl("tr", { cls: "lp-row-" + r[5].toLowerCase().replace(" ", "-") }); r.forEach((x) => tr.createEl("td", { text: x })); });
+    sec.createDiv({ cls: "lp-note", text: allLine + " Change the delay with a line like late: 4" });
+  } else if (plugin) {
+    const p = sec.createDiv({ cls: "lp-note" });
+    p.appendText("Lowpoint Pro shows which payments they are, the lowest cash for each one, and the case where every payment is late. ");
+    const a = p.createEl("a", { text: "See Pro", href: "#" });
+    a.onclick = (e) => { e.preventDefault(); new ProModal(plugin.app, plugin).open(); };
+  }
+  return "**Late payment test.** " + lateHeadline(lt, cur) + "\n\n" + mdTable(head, rows) + "\n\n" + allLine + "\n";
+}
+
 function renderForecast(src, el, ctx, plugin) {
   const p = parseBlock(src), s = p.state, r = forecast(s), cur = s.cur ? s.cur + " " : "";
   const box = el.createDiv({ cls: "lp-box" });
@@ -234,10 +295,12 @@ function renderForecast(src, el, ctx, plugin) {
   const tblHead = ["Week", "Starts", "Cash in", "Cash out", "Closing", "Status"];
   const tblRows = [];
   for (let i = 0; i < W; i++) tblRows.push([String(i + 1), r.dates[i], Math.round(r.cashIn[i]), Math.round(r.cashOut[i]), Math.round(r.close[i]), r.status[i]]);
+  const lt = lateTest(s, s.late);
+  const lateMd = renderLate(box, lt, cur, plugin);
   proBar(plugin, box, ctx, "cash flow", () => {
     const big = sum.firstChild ? sum.firstChild.textContent : "", rest = sum.childNodes.length > 1 ? sum.childNodes[1].textContent.trim() : "";
-    return "**" + big + "**\n\n" + rest + "\n\n" + mdTable(tblHead, tblRows.map((x) => [x[0], shortDate(x[1]), fmt(x[2]), fmt(x[3]), fmt(x[4]), x[5]])) + "\n";
-  }, () => csvText(["Week", "Week start", "Cash in", "Cash out", "Opening", "Closing", "Status"], tblRows.map((x, i) => [x[0], x[1], x[2], x[3], Math.round(r.open[i]), x[4], x[5]])));
+    return "**" + big + "**\n\n" + rest + "\n\n" + mdTable(tblHead, tblRows.map((x) => [x[0], shortDate(x[1]), fmt(x[2]), fmt(x[3]), fmt(x[4]), x[5]])) + "\n" + (lateMd ? "\n" + lateMd : "");
+  },() => csvText(["Week", "Week start", "Cash in", "Cash out", "Opening", "Closing", "Status"], tblRows.map((x, i) => [x[0], x[1], x[2], x[3], Math.round(r.open[i]), x[4], x[5]])));
   if (r.laterIn || r.laterOut) box.createDiv({ cls: "lp-note", text: "After week 13: " + cur + fmt(r.laterIn) + " in, " + cur + fmt(r.laterOut) + " out (not in the table)." });
   box.createDiv({ cls: "lp-note", text: "Money in is weighted by its chance (90% of 1,000 counts as 900). Dates before the start count in week 1." });
   if (p.errors.length) {
@@ -253,6 +316,7 @@ const TEMPLATE = [
   "opening: 25000",
   "buffer: 10000",
   "currency: USD",
+  "late: 2",
   "# money you expect in: in | date | amount | who | chance",
   "in | D9 | 8000 | Client A invoice | 90%",
   "in | D23 | 12000 | Client B invoice",
@@ -294,4 +358,4 @@ LowpointCashFlow.prototype.setLicense = async function (key) {
 };
 
 module.exports = LowpointCashFlow;
-module.exports._test = { mdTable: mdTable, csvText: csvText, verifyLicense: verifyLicense, parseBlock: parseBlock, forecast: forecast, template: template };
+module.exports._test = { renderLate: renderLate, lateTest: lateTest, lateHeadline: lateHeadline, mdTable: mdTable, csvText: csvText, verifyLicense: verifyLicense, parseBlock: parseBlock, forecast: forecast, template: template };
